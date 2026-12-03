@@ -6,6 +6,37 @@ require_login();
 
 class QuizRecommender extends Database
 {
+    public function getQuizWithOptions()
+    {
+        $rows = $this->fetchAll(
+            "SELECT q.question_id, q.question_text, q.display_order,
+                    o.option_id, o.option_text, o.display_order AS likert_value
+             FROM quiz_questions q
+             INNER JOIN quiz_options o ON o.question_id = q.question_id
+             WHERE q.is_active = 1
+             ORDER BY q.display_order ASC, o.display_order ASC"
+        );
+
+        $quiz = [];
+        foreach ($rows as $row) {
+            $qId = (int)$row['question_id'];
+            if (!isset($quiz[$qId])) {
+                $quiz[$qId] = [
+                    'question_id'   => $qId,
+                    'question_text' => $row['question_text'],
+                    'options'       => [],
+                ];
+            }
+            $quiz[$qId]['options'][] = [
+                'option_id'    => (int)$row['option_id'],
+                'option_text'  => $row['option_text'],
+                'likert_value' => (int)$row['likert_value'],
+            ];
+        }
+
+        return array_values($quiz);
+    }
+
     public function getActivePackages()
     {
         return $this->fetchAll(
@@ -18,7 +49,6 @@ class QuizRecommender extends Database
 
     public function getPackageCategoryMatrix()
     {
-        // Pulls from product_category_scores * package_products.qty if present
         $rows = $this->fetchAll(
             "SELECT pp.package_id, pcs.category_id, SUM(pp.qty * pcs.score) AS total_score
              FROM package_products pp
@@ -50,7 +80,7 @@ class QuizRecommender extends Database
         return $matrix;
     }
 
-    public function saveAttempt($userId, $recommendedPackageId, array $userScores)
+    public function saveAttempt($userId, $recommendedPackageId, array $userScores, array $selectedOptions)
     {
         $this->conn->beginTransaction();
         try {
@@ -59,6 +89,13 @@ class QuizRecommender extends Database
                 [$userId, $recommendedPackageId]
             );
             $attemptId = (int)$this->conn->lastInsertId();
+
+            foreach ($selectedOptions as $questionId => $optionId) {
+                $this->execute(
+                    "INSERT INTO quiz_answers (attempt_id, question_id, option_id) VALUES (?, ?, ?)",
+                    [$attemptId, (int)$questionId, (int)$optionId]
+                );
+            }
 
             foreach ($userScores as $categoryId => $score) {
                 $this->execute(
@@ -76,55 +113,68 @@ class QuizRecommender extends Database
     }
 }
 
-// Likert questions mapped to skin_categories IDs:
+// Category weights keyed by question_id -> [category_id => weight]
+// skin_categories IDs:
 // 1:Dry, 2:Oily, 3:Combination, 4:Normal, 5:Sensitive, 6:Acne & Breakouts,
 // 7:Fine Lines & Ageing, 8:Dark Spots, 9:Dullness, 10:Redness,
 // 11:Dehydration, 12:Fragrance-Free, 13:Vegan
-$questions = [
-    ['id' => 'q1', 'text' => 'My skin often feels tight, flaky, or dry.', 'weights' => [1 => 2, 11 => 1]],
-    ['id' => 'q2', 'text' => 'My skin gets shiny or oily (especially in the T-zone) during the day.', 'weights' => [2 => 2, 3 => 1]],
-    ['id' => 'q3', 'text' => 'I experience frequent breakouts, pimples, or clogged pores.', 'weights' => [6 => 2, 2 => 1]],
-    ['id' => 'q4', 'text' => 'I have visible dark spots or uneven skin tone I want to fade.', 'weights' => [8 => 2, 9 => 1]],
-    ['id' => 'q5', 'text' => 'My skin frequently looks tired or lacks a healthy glow.', 'weights' => [9 => 2, 11 => 1]],
-    ['id' => 'q6', 'text' => 'My skin easily gets irritated, itchy, or reacts to new products.', 'weights' => [5 => 2, 10 => 1, 12 => 1]],
-    ['id' => 'q7', 'text' => 'I notice redness or flushing on my cheeks or face.', 'weights' => [10 => 2, 5 => 1]],
-    ['id' => 'q8', 'text' => 'I want to target early fine lines or keep my skin firm and smooth.', 'weights' => [7 => 2, 11 => 1]],
-    ['id' => 'q9', 'text' => 'I strongly prefer fragrance-free and vegan skincare formulas.', 'weights' => [12 => 2, 13 => 2]],
-];
-
-$likertLabels = [
-    1 => 'Strongly Disagree',
-    2 => 'Disagree',
-    3 => 'Neutral',
-    4 => 'Agree',
-    5 => 'Strongly Agree',
+$questionWeights = [
+    1 => [1 => 2, 11 => 1],
+    2 => [2 => 2, 3 => 1],
+    3 => [6 => 2, 2 => 1],
+    4 => [8 => 2, 9 => 1],
+    5 => [9 => 2, 11 => 1],
+    6 => [5 => 2, 10 => 1, 12 => 1],
+    7 => [10 => 2, 5 => 1],
+    8 => [7 => 2, 11 => 1],
+    9 => [12 => 2, 13 => 2],
 ];
 
 $recommender = new QuizRecommender();
+$questions = $recommender->getQuizWithOptions();
 $packages = $recommender->getActivePackages();
 $packageMatrix = $recommender->getPackageCategoryMatrix();
 
 $error = null;
 $results = null;
-$submittedAnswers = [];
+$submittedOptions = [];
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $allAnswered = true;
+    $allAnswered = !empty($questions);
     $userScores = [];
+    $selectedOptions = [];
 
     foreach ($questions as $q) {
-        $rawVal = $_POST['answers'][$q['id']] ?? null;
-        $val = filter_var($rawVal, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 5]]);
-        if ($val === false) {
+        $qId = (int)$q['question_id'];
+        $rawOptionId = $_POST['answers'][$qId] ?? null;
+        $optionId = filter_var($rawOptionId, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+
+        if ($optionId === false) {
             $allAnswered = false;
             break;
         }
-        $submittedAnswers[$q['id']] = $val;
 
-        // Center Likert scale around 0 (-2 to +2) so "Disagree" pushes down and "Agree" pushes up
-        $centered = $val - 3;
+        $matchedLikert = null;
+        foreach ($q['options'] as $opt) {
+            if ((int)$opt['option_id'] === (int)$optionId) {
+                $matchedLikert = (int)$opt['likert_value'];
+                break;
+            }
+        }
 
-        foreach ($q['weights'] as $catId => $weight) {
+        if ($matchedLikert === null || $matchedLikert < 1 || $matchedLikert > 5) {
+            $allAnswered = false;
+            break;
+        }
+
+        $selectedOptions[$qId] = (int)$optionId;
+        $submittedOptions[$qId] = (int)$optionId;
+
+        // Center Likert scale around 0 (-2 to +2)
+        $centered = $matchedLikert - 3;
+        $weights = $questionWeights[$qId] ?? [];
+
+        foreach ($weights as $catId => $weight) {
             if (!isset($userScores[$catId])) {
                 $userScores[$catId] = 0;
             }
@@ -133,9 +183,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 
     if (!$allAnswered) {
-        $error = 'Please answer every question on the 1 to 5 scale before submitting.';
+        $error = 'Please answer every question on the Likert scale before submitting.';
     } else {
-        // Compute Dot Product: score_i = sum_j (b_{i,j} * u_j)
         $ranked = [];
         foreach ($packages as $pkg) {
             $pkgId = (int)$pkg['package_id'];
@@ -161,11 +210,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         });
 
         $topPick = $ranked[0] ?? null;
-        if ($topPick && !empty($userScores)) {
+        if ($topPick) {
             try {
-                $recommender->saveAttempt((int)$_SESSION['user_id'], (int)$topPick['package_id'], $userScores);
+                $recommender->saveAttempt(
+                    (int)$_SESSION['user_id'],
+                    (int)$topPick['package_id'],
+                    $userScores,
+                    $selectedOptions
+                );
             } catch (Throwable $e) {
-                $error = 'Recommendation calculated, though saving your quiz history encountered an issue.';
+                $error = 'Recommendation calculated, though saving your quiz responses encountered an issue.';
             }
         }
 
@@ -179,7 +233,7 @@ require_once __DIR__ . '/layout/header.php';
 <main class="quiz-page">
     <section class="quiz-container">
         <h1>GlowBox Skin Quiz</h1>
-        <p class="quiz-sub">Rate each statement from 1 (Strongly Disagree) to 5 (Strongly Agree). We use a dot-product match against your responses to recommend your best GlowBox.</p>
+        <p class="quiz-sub">Rate each statement on the Likert scale. We compute a dot-product score against your answers to recommend your best GlowBox and save your responses.</p>
 
         <?php if ($error): ?>
             <div class="alert alert-error" role="alert">
@@ -210,30 +264,40 @@ require_once __DIR__ . '/layout/header.php';
             </div>
         <?php endif; ?>
 
-        <form method="POST" action="<?php echo BASE_URL; ?>/views/quiz.php" class="quiz-form">
-            <?php foreach ($questions as $idx => $q): ?>
-                <?php $selected = $submittedAnswers[$q['id']] ?? null; ?>
-                <fieldset class="quiz-question">
-                    <legend><?php echo ($idx + 1) . '. ' . htmlspecialchars($q['text'], ENT_QUOTES, 'UTF-8'); ?></legend>
-                    <div class="likert-scale">
-                        <?php foreach ($likertLabels as $val => $label): ?>
-                            <label class="likert-option">
-                                <input
-                                    type="radio"
-                                    name="answers[<?php echo $q['id']; ?>]"
-                                    value="<?php echo $val; ?>"
-                                    <?php echo ((int)$selected === $val) ? 'checked' : ''; ?>
-                                    required
-                                >
-                                <span><strong><?php echo $val; ?></strong> — <?php echo htmlspecialchars($label, ENT_QUOTES, 'UTF-8'); ?></span>
-                            </label>
-                        <?php endforeach; ?>
-                    </div>
-                </fieldset>
-            <?php endforeach; ?>
+        <?php if (empty($questions)): ?>
+            <div class="alert alert-error">
+                No active quiz questions found in the database yet. Seed <code>quiz_questions</code> and <code>quiz_options</code> first.
+            </div>
+        <?php else: ?>
+            <form method="POST" action="<?php echo BASE_URL; ?>/views/quiz.php" class="quiz-form">
+                <?php foreach ($questions as $idx => $q): ?>
+                    <?php
+                    $qId = (int)$q['question_id'];
+                    $selectedOptId = $submittedOptions[$qId] ?? null;
+                    ?>
+                    <fieldset class="quiz-question">
+                        <legend><?php echo ($idx + 1) . '. ' . htmlspecialchars($q['question_text'], ENT_QUOTES, 'UTF-8'); ?></legend>
+                        <div class="likert-scale">
+                            <?php foreach ($q['options'] as $opt): ?>
+                                <?php $optId = (int)$opt['option_id']; ?>
+                                <label class="likert-option">
+                                    <input
+                                        type="radio"
+                                        name="answers[<?php echo $qId; ?>]"
+                                        value="<?php echo $optId; ?>"
+                                        <?php echo ($selectedOptId === $optId) ? 'checked' : ''; ?>
+                                        required
+                                    >
+                                    <span><?php echo htmlspecialchars($opt['option_text'], ENT_QUOTES, 'UTF-8'); ?></span>
+                                </label>
+                            <?php endforeach; ?>
+                        </div>
+                    </fieldset>
+                <?php endforeach; ?>
 
-            <button type="submit" class="btn-primary">Get My GlowBox Recommendation</button>
-        </form>
+                <button type="submit" class="btn-primary">Get My GlowBox Recommendation</button>
+            </form>
+        <?php endif; ?>
     </section>
 </main>
 
