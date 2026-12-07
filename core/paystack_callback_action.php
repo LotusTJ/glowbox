@@ -10,7 +10,7 @@ class PaystackVerifyAction extends Database
     public function getOrderByRef($reference, $userId)
     {
         return $this->fetchOne(
-            "SELECT * FROM orders WHERE payment_reference = ? AND user_id = ? LIMIT 1",
+            "SELECT * FROM orders WHERE tracking_no = ? AND user_id = ? LIMIT 1",
             [$reference, $userId]
         );
     }
@@ -20,7 +20,7 @@ class PaystackVerifyAction extends Database
         $this->conn->beginTransaction();
         try {
             $this->execute(
-                "UPDATE orders SET status = 'PAID' WHERE order_id = ? AND user_id = ?",
+                "UPDATE orders SET order_status = 'packed' WHERE order_id = ? AND user_id = ?",
                 [$orderId, $userId]
             );
             $this->execute(

@@ -34,43 +34,244 @@ class CheckoutInitializeAction extends Database
         return array_merge($pkgRows, $prodRows);
     }
 
-    public function createPendingOrder($userId, array $customer, array $items, $totalAmount, $reference)
+    private function resolvePlanId($packageId, $price)
+    {
+        $plansTable = $this->fetchAll("SHOW TABLES LIKE 'subscription_plans'");
+        if (empty($plansTable)) {
+            return 1;
+        }
+
+        $planColsRows = $this->fetchAll("SHOW COLUMNS FROM subscription_plans");
+        $planCols = array_map(fn($c) => $c['Field'], $planColsRows);
+
+        if (in_array('package_id', $planCols, true)) {
+            $byPkg = $this->fetchOne(
+                "SELECT plan_id FROM subscription_plans WHERE package_id = ? ORDER BY plan_id ASC LIMIT 1",
+                [$packageId]
+            );
+            if (!empty($byPkg['plan_id'])) {
+                return (int)$byPkg['plan_id'];
+            }
+        }
+
+        $anyPlan = $this->fetchOne("SELECT plan_id FROM subscription_plans ORDER BY plan_id ASC LIMIT 1");
+        if (!empty($anyPlan['plan_id'])) {
+            return (int)$anyPlan['plan_id'];
+        }
+
+        $insertCols = [];
+        $insertVals = [];
+        $placeholders = [];
+
+        $candidates = [
+            'package_id' => $packageId,
+            'plan_name' => 'Monthly GlowBox Plan',
+            'name' => 'Monthly GlowBox Plan',
+            'billing_interval' => 'monthly',
+            'interval_unit' => 'month',
+            'duration_months' => 1,
+            'price' => $price > 0 ? $price : 195.00,
+            'amount' => $price > 0 ? $price : 195.00,
+            'is_active' => 1,
+            'status' => 'active',
+        ];
+
+        foreach ($candidates as $col => $val) {
+            if (in_array($col, $planCols, true)) {
+                $insertCols[] = $col;
+                $insertVals[] = $val;
+                $placeholders[] = '?';
+            }
+        }
+
+        if (!empty($insertCols)) {
+            $sql = "INSERT INTO subscription_plans (" . implode(', ', $insertCols) . ") VALUES (" . implode(', ', $placeholders) . ")";
+            $this->execute($sql, $insertVals);
+            $newId = (int)$this->conn->lastInsertId();
+            if ($newId > 0) {
+                return $newId;
+            }
+        }
+
+        throw new RuntimeException('No subscription plan found in subscription_plans.');
+    }
+
+    public function resolveSubscriptionId($userId, array $items, $totalAmount)
+    {
+        $existing = $this->fetchOne(
+            "SELECT subscription_id FROM subscriptions WHERE user_id = ? ORDER BY subscription_id DESC LIMIT 1",
+            [$userId]
+        );
+        if (!empty($existing['subscription_id'])) {
+            return (int)$existing['subscription_id'];
+        }
+
+        $firstPkgId = null;
+        $firstPkgPrice = (float)$totalAmount;
+        foreach ($items as $it) {
+            if ($it['item_type'] === 'package') {
+                $firstPkgId = (int)$it['item_id'];
+                $firstPkgPrice = (float)$it['unit_price'];
+                break;
+            }
+        }
+        if ($firstPkgId === null) {
+            $anyPkg = $this->fetchOne("SELECT package_id, base_price FROM packages ORDER BY package_id ASC LIMIT 1");
+            $firstPkgId = !empty($anyPkg['package_id']) ? (int)$anyPkg['package_id'] : 1;
+            if (!empty($anyPkg['base_price'])) {
+                $firstPkgPrice = (float)$anyPkg['base_price'];
+            }
+        }
+
+        $planId = $this->resolvePlanId($firstPkgId, $firstPkgPrice);
+
+        $colsRow = $this->fetchAll("SHOW COLUMNS FROM subscriptions");
+        $colNames = array_map(fn($c) => $c['Field'], $colsRow);
+
+        $insertCols = [];
+        $insertVals = [];
+        $placeholders = [];
+
+        $candidates = [
+            'user_id' => $userId,
+            'plan_id' => $planId,
+            'package_id' => $firstPkgId,
+            'status' => 'active',
+            'subscription_status' => 'active',
+            'billing_cycle' => 'monthly',
+            'next_billing_date' => date('Y-m-d', strtotime('+1 month')),
+            'start_date' => date('Y-m-d'),
+        ];
+
+        foreach ($candidates as $col => $val) {
+            if (in_array($col, $colNames, true)) {
+                $insertCols[] = $col;
+                $insertVals[] = $val;
+                $placeholders[] = '?';
+            }
+        }
+
+        if (!empty($insertCols)) {
+            $sql = "INSERT INTO subscriptions (" . implode(', ', $insertCols) . ") VALUES (" . implode(', ', $placeholders) . ")";
+            $this->execute($sql, $insertVals);
+            return (int)$this->conn->lastInsertId();
+        }
+
+        return 1;
+    }
+
+    public function generateUniqueInvoiceNo()
+    {
+        for ($i = 0; $i < 10; $i++) {
+            $candidate = random_int(10000000, 999999999);
+            $exists = $this->fetchOne("SELECT order_id FROM orders WHERE invoice_no = ? LIMIT 1", [$candidate]);
+            if (empty($exists)) {
+                return $candidate;
+            }
+        }
+        return (int)(time() . random_int(10, 99));
+    }
+
+    private function resolveFallbackProductId($packageId)
+    {
+        $fromBox = $this->fetchOne(
+            "SELECT pp.product_id
+             FROM package_products pp
+             INNER JOIN products p ON p.product_id = pp.product_id
+             WHERE pp.package_id = ?
+             ORDER BY pp.product_id ASC
+             LIMIT 1",
+            [$packageId]
+        );
+        if (!empty($fromBox['product_id'])) {
+            return (int)$fromBox['product_id'];
+        }
+
+        $anyProd = $this->fetchOne("SELECT product_id FROM products ORDER BY product_id ASC LIMIT 1");
+        if (!empty($anyProd['product_id'])) {
+            return (int)$anyProd['product_id'];
+        }
+
+        throw new RuntimeException('Add at least one product in the admin panel before checking out a GlowBox.');
+    }
+
+    private function insertOrderItems($orderId, array $items)
+    {
+        $tableCheck = $this->fetchAll("SHOW TABLES LIKE 'order_items'");
+        if (empty($tableCheck)) {
+            return;
+        }
+
+        $colsRows = $this->fetchAll("SHOW COLUMNS FROM order_items");
+        $colNames = array_map(fn($c) => $c['Field'], $colsRows);
+
+        foreach ($items as $item) {
+            $isPkg = ($item['item_type'] === 'package');
+            $qty = (int)$item['qty'];
+            $unitPrice = (float)$item['unit_price'];
+            $lineTotal = $unitPrice * $qty;
+
+            $productId = $isPkg
+                ? $this->resolveFallbackProductId((int)$item['item_id'])
+                : (int)$item['item_id'];
+
+            $candidates = [
+                'order_id' => $orderId,
+                'item_type' => $item['item_type'],
+                'item_id' => (int)$item['item_id'],
+                'package_id' => $isPkg ? (int)$item['item_id'] : null,
+                'product_id' => $productId,
+                'item_name' => $item['item_name'],
+                'product_name' => $item['item_name'],
+                'qty' => $qty,
+                'quantity' => $qty,
+                'unit_price' => $unitPrice,
+                'price' => $unitPrice,
+                'subtotal' => $lineTotal,
+                'total_price' => $lineTotal,
+                'line_total' => $lineTotal,
+            ];
+
+            $insertCols = [];
+            $insertVals = [];
+            $placeholders = [];
+
+            foreach ($candidates as $col => $val) {
+                if (in_array($col, $colNames, true) && $val !== null) {
+                    $insertCols[] = $col;
+                    $insertVals[] = $val;
+                    $placeholders[] = '?';
+                }
+            }
+
+            if (!empty($insertCols)) {
+                $sql = "INSERT INTO order_items (" . implode(', ', $insertCols) . ") VALUES (" . implode(', ', $placeholders) . ")";
+                $this->execute($sql, $insertVals);
+            }
+        }
+    }
+
+    public function createPendingOrder($userId, $subscriptionId, $invoiceNo, $paystackRef, array $items, $totalAmount)
     {
         $this->conn->beginTransaction();
         try {
+            $shipMonth = date('Y-m-01');
             $this->execute(
                 "INSERT INTO orders (
-                    user_id, full_name, email, phone, delivery_address, city,
-                    payment_method, payment_reference, total_amount, status
-                 ) VALUES (?, ?, ?, ?, ?, ?, 'Paystack (Test)', ?, ?, 'PENDING')",
+                    subscription_id, user_id, invoice_no, ship_month, order_status, total_amount, tracking_no
+                 ) VALUES (?, ?, ?, ?, 'pending', ?, ?)",
                 [
+                    $subscriptionId,
                     $userId,
-                    $customer['full_name'],
-                    $customer['email'],
-                    $customer['phone'],
-                    $customer['delivery_address'],
-                    $customer['city'],
-                    $reference,
+                    $invoiceNo,
+                    $shipMonth,
                     $totalAmount,
+                    $paystackRef,
                 ]
             );
 
             $orderId = (int)$this->conn->lastInsertId();
-
-            foreach ($items as $item) {
-                $this->execute(
-                    "INSERT INTO order_items (order_id, item_type, item_id, item_name, unit_price, qty)
-                     VALUES (?, ?, ?, ?, ?, ?)",
-                    [
-                        $orderId,
-                        $item['item_type'],
-                        (int)$item['item_id'],
-                        $item['item_name'],
-                        (float)$item['unit_price'],
-                        (int)$item['qty'],
-                    ]
-                );
-            }
+            $this->insertOrderItems($orderId, $items);
 
             $this->conn->commit();
             return $orderId;
@@ -81,11 +282,11 @@ class CheckoutInitializeAction extends Database
     }
 }
 
-$fullName = trim(strip_tags($_POST['full_name'] ?? ''));
-$email = trim(strip_tags($_POST['email'] ?? ''));
-$phone = trim(strip_tags($_POST['phone'] ?? ''));
-$deliveryAddress = trim(strip_tags($_POST['delivery_address'] ?? ''));
-$city = trim(strip_tags($_POST['city'] ?? ''));
+$fullName = clean_input($_POST['full_name'] ?? '');
+$email = clean_input($_POST['email'] ?? '');
+$phone = clean_input($_POST['phone'] ?? '');
+$deliveryAddress = clean_input($_POST['delivery_address'] ?? '');
+$city = clean_input($_POST['city'] ?? '');
 
 $_SESSION['old_checkout'] = [
     'full_name' => $fullName,
@@ -96,12 +297,20 @@ $_SESSION['old_checkout'] = [
 ];
 
 try {
-    if ($fullName === '' || $email === '' || $phone === '' || $deliveryAddress === '' || $city === '') {
-        throw new RuntimeException('Please complete all contact and delivery fields.');
+    if (mb_strlen($fullName) < 2) {
+        throw new RuntimeException('Please enter your full name (at least 2 non-space characters).');
     }
-
-    if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
-        throw new RuntimeException('Enter a valid email address.');
+    if (!preg_match('/^[0-9+\-\s()]{7,20}$/', $phone)) {
+        throw new RuntimeException('Please enter a valid phone number (7-20 digits).');
+    }
+    if ($email === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+        throw new RuntimeException('Please enter a valid email address.');
+    }
+    if (mb_strlen($city) < 2) {
+        throw new RuntimeException('Please enter your city or region.');
+    }
+    if (mb_strlen($deliveryAddress) < 5) {
+        throw new RuntimeException('Please enter a complete delivery address (at least 5 characters).');
     }
 
     $userId = (int)$_SESSION['user_id'];
@@ -122,15 +331,21 @@ try {
         throw new RuntimeException('Order total must be greater than GHS 0.00.');
     }
 
+    $subscriptionId = $model->resolveSubscriptionId($userId, $cartItems, $total);
+    $invoiceNo = $model->generateUniqueInvoiceNo();
     $reference = 'GBX_TEST_' . strtoupper(bin2hex(random_bytes(6)));
 
-    $model->createPendingOrder($userId, [
+    $orderId = $model->createPendingOrder($userId, $subscriptionId, $invoiceNo, $reference, $cartItems, $total);
+
+    $_SESSION['pending_checkout_meta'] = [
+        'order_id' => $orderId,
+        'reference' => $reference,
         'full_name' => $fullName,
         'email' => $email,
         'phone' => $phone,
         'delivery_address' => $deliveryAddress,
         'city' => $city,
-    ], $cartItems, $total, $reference);
+    ];
 
     $paystackResponse = paystack_request('POST', '/transaction/initialize', [
         'email' => $email,
@@ -139,6 +354,8 @@ try {
         'reference' => $reference,
         'callback_url' => PAYSTACK_CALLBACK_URL,
         'metadata' => [
+            'order_id' => $orderId,
+            'invoice_no' => $invoiceNo,
             'user_id' => $userId,
             'full_name' => $fullName,
             'phone' => $phone,

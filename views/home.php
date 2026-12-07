@@ -18,7 +18,7 @@ class StorefrontModel extends Database
     public function getProducts()
     {
         return $this->fetchAll(
-            "SELECT p.product_id, p.product_name, p.description, p.size_label, p.image,
+            "SELECT p.product_id, p.product_name, p.description, p.size_label, p.price, p.image,
                     pt.type_name
              FROM products p
              LEFT JOIN product_types pt ON pt.type_id = p.type_id
@@ -31,11 +31,23 @@ class StorefrontModel extends Database
 $store = new StorefrontModel();
 $packages = $store->getPackages();
 $products = $store->getProducts();
+
+$error = $_SESSION['error'] ?? null;
+unset($_SESSION['error']);
+
+$success = $_SESSION['success'] ?? null;
+unset($_SESSION['success']);
 ?>
 
-<?php if (isset($_SESSION['success'])): ?>
+<?php if ($error): ?>
+    <p class="alert alert-error" style="max-width:600px;margin:20px auto;">
+        <?php echo htmlspecialchars($error, ENT_QUOTES, 'UTF-8'); ?>
+    </p>
+<?php endif; ?>
+
+<?php if ($success): ?>
     <p class="alert alert-success" style="max-width:600px;margin:20px auto;">
-        <?php echo htmlspecialchars($_SESSION['success']); unset($_SESSION['success']); ?>
+        <?php echo htmlspecialchars($success, ENT_QUOTES, 'UTF-8'); ?>
     </p>
 <?php endif; ?>
 
@@ -68,8 +80,15 @@ $products = $store->getProducts();
                             <h3><?php echo htmlspecialchars($pkg['package_name'], ENT_QUOTES, 'UTF-8'); ?></h3>
                             <p class="desc-text"><?php echo htmlspecialchars($pkg['description'] ?? '', ENT_QUOTES, 'UTF-8'); ?></p>
                             <p class="price-text">GHS <?php echo number_format((float)$pkg['base_price'], 2); ?> / month</p>
-                            <div class="card-actions">
+                            <div class="card-actions d-flex flex-wrap gap-2">
                                 <a href="<?php echo BASE_URL; ?>/views/glowbox.php?id=<?php echo (int)$pkg['package_id']; ?>" class="btn-outline">Details</a>
+                                <form method="POST" action="<?php echo BASE_URL; ?>/actions/add_to_cart_action.php" class="d-inline">
+                                    <input type="hidden" name="item_type" value="package">
+                                    <input type="hidden" name="item_id" value="<?php echo (int)$pkg['package_id']; ?>">
+                                    <input type="hidden" name="qty" value="1">
+                                    <input type="hidden" name="return_url" value="<?php echo BASE_URL; ?>/index.php">
+                                    <button type="submit" class="btn-outline">Add to Cart</button>
+                                </form>
                             </div>
                         </article>
                     <?php endforeach; ?>

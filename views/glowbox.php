@@ -67,8 +67,15 @@ require_once __DIR__ . '/layout/header.php';
                         </div>
                         <h3><?php echo htmlspecialchars($pkg['package_name'], ENT_QUOTES, 'UTF-8'); ?></h3>
                         <p class="price-text">GHS <?php echo number_format((float)$pkg['base_price'], 2); ?> / month</p>
-                        <div class="card-actions">
+                        <div class="card-actions d-flex flex-wrap gap-2">
                             <a href="<?php echo BASE_URL; ?>/views/glowbox.php?id=<?php echo (int)$pkg['package_id']; ?>" class="btn-outline">Details</a>
+                            <form method="POST" action="<?php echo BASE_URL; ?>/actions/add_to_cart_action.php" class="d-inline">
+                                <input type="hidden" name="item_type" value="package">
+                                <input type="hidden" name="item_id" value="<?php echo (int)$pkg['package_id']; ?>">
+                                <input type="hidden" name="qty" value="1">
+                                <input type="hidden" name="return_url" value="<?php echo BASE_URL; ?>/views/glowbox.php">
+                                <button type="submit" class="btn-outline">Add to Cart</button>
+                            </form>
                         </div>
                     </div>
                 <?php endforeach; ?>
@@ -90,6 +97,16 @@ require_once __DIR__ . '/layout/header.php';
                     <h1><?php echo htmlspecialchars($package['package_name'], ENT_QUOTES, 'UTF-8'); ?></h1>
                     <p class="box-detail-price">GHS <?php echo number_format((float)$package['base_price'], 2); ?> / month</p>
                     <p class="box-detail-desc"><?php echo htmlspecialchars($package['description'] ?? '', ENT_QUOTES, 'UTF-8'); ?></p>
+
+                    <form method="POST" action="<?php echo BASE_URL; ?>/actions/add_to_cart_action.php" class="d-flex flex-wrap align-items-center gap-2 mb-4">
+                        <input type="hidden" name="item_type" value="package">
+                        <input type="hidden" name="item_id" value="<?php echo (int)$package['package_id']; ?>">
+                        <input type="hidden" name="return_url" value="<?php echo BASE_URL; ?>/views/glowbox.php?id=<?php echo (int)$package['package_id']; ?>">
+                        <label for="box_qty" class="small fw-semibold mb-0">Qty:</label>
+                        <input type="number" id="box_qty" name="qty" min="1" max="99" value="1" style="width: 72px;" class="form-control form-control-sm">
+                        <button type="submit" class="hero-cta mt-0 py-2 px-4">Add GlowBox to Cart</button>
+                    </form>
+
                     <div class="box-switcher">
                         <?php foreach ($allPackages as $otherPkg): ?>
                             <a

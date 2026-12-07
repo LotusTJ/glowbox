@@ -524,4 +524,33 @@ body {
 .btn-primary {
     width: 100%;
     padding: 12px;
-    background: #2b2b
+    background: #2b2b2b;
+    color: #fff;
+    border: none;
+    border-radius: 6px;
+    font-size: 0.95rem;
+    cursor: pointer;
+    transition: background-color 0.2s ease;
+}
+
+.nav-cart-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.cart-icon {
+    width: 18px;
+    height: 18px;
+    display: block;
+}
+
+.btn-primary {
+    background-color: #2b2b2b !important;
+    color: #fff !important;
+}
+
+.btn-primary:hover {
+    background-color: #1c1619 !important;
+    color: #fff !important;
+}

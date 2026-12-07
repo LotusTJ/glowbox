@@ -16,6 +16,10 @@ class OrderReceiptModel extends Database
 
     public function getOrderItems($orderId)
     {
+        $tableCheck = $this->fetchAll("SHOW TABLES LIKE 'order_items'");
+        if (empty($tableCheck)) {
+            return [];
+        }
         return $this->fetchAll(
             "SELECT * FROM order_items WHERE order_id = ? ORDER BY order_item_id ASC",
             [$orderId]
@@ -27,6 +31,12 @@ $orderId = filter_var($_GET['order_id'] ?? '', FILTER_VALIDATE_INT, ['options' =
 $receiptModel = new OrderReceiptModel();
 $order = $orderId ? $receiptModel->getOrder((int)$orderId, (int)$_SESSION['user_id']) : null;
 $orderItems = $order ? $receiptModel->getOrderItems((int)$order['order_id']) : [];
+
+$meta = $_SESSION['pending_checkout_meta'] ?? [];
+$displayName = $meta['full_name'] ?? ($_SESSION['user_name'] ?? 'Customer');
+$displayAddress = !empty($meta['delivery_address'])
+    ? ($meta['delivery_address'] . (!empty($meta['city']) ? ', ' . $meta['city'] : ''))
+    : null;
 
 $success = $_SESSION['success'] ?? null;
 unset($_SESSION['success']);
@@ -48,28 +58,32 @@ require_once __DIR__ . '/layout/header.php';
 
             <section class="auth-card" style="max-width: 720px; margin: 0 auto;">
                 <span class="badge">Order Confirmed</span>
-                <h1>Thank You, <?php echo htmlspecialchars($order['full_name'], ENT_QUOTES, 'UTF-8'); ?>!</h1>
+                <h1>Thank You, <?php echo htmlspecialchars($displayName, ENT_QUOTES, 'UTF-8'); ?>!</h1>
                 <p class="auth-sub">
-                    Reference: <strong><?php echo htmlspecialchars($order['payment_reference'], ENT_QUOTES, 'UTF-8'); ?></strong> &middot;
-                    Method: <strong><?php echo htmlspecialchars($order['payment_method'], ENT_QUOTES, 'UTF-8'); ?></strong> &middot;
-                    Status: <strong><?php echo htmlspecialchars($order['status'], ENT_QUOTES, 'UTF-8'); ?></strong>
+                    Invoice #: <strong><?php echo htmlspecialchars((string)($order['invoice_no'] ?? $order['order_id']), ENT_QUOTES, 'UTF-8'); ?></strong> &middot;
+                    Reference: <strong><?php echo htmlspecialchars((string)($order['tracking_no'] ?? ''), ENT_QUOTES, 'UTF-8'); ?></strong> &middot;
+                    Status: <strong><?php echo htmlspecialchars(strtoupper((string)($order['order_status'] ?? 'paid')), ENT_QUOTES, 'UTF-8'); ?></strong>
                 </p>
 
-                <p class="desc-text">
-                    Delivering to: <strong><?php echo htmlspecialchars($order['delivery_address'] . ', ' . $order['city'], ENT_QUOTES, 'UTF-8'); ?></strong>
-                </p>
+                <?php if ($displayAddress): ?>
+                    <p class="desc-text">
+                        Delivering to: <strong><?php echo htmlspecialchars($displayAddress, ENT_QUOTES, 'UTF-8'); ?></strong>
+                    </p>
+                <?php endif; ?>
 
-                <div class="mb-3">
-                    <?php foreach ($orderItems as $item): ?>
-                        <div class="d-flex justify-content-between py-2 border-bottom">
-                            <span>
-                                <?php echo htmlspecialchars($item['item_name'], ENT_QUOTES, 'UTF-8'); ?>
-                                (x<?php echo (int)$item['qty']; ?>)
-                            </span>
-                            <strong>GHS <?php echo number_format((float)$item['unit_price'] * (int)$item['qty'], 2); ?></strong>
-                        </div>
-                    <?php endforeach; ?>
-                </div>
+                <?php if (!empty($orderItems)): ?>
+                    <div class="mb-3">
+                        <?php foreach ($orderItems as $item): ?>
+                            <div class="d-flex justify-content-between py-2 border-bottom">
+                                <span>
+                                    <?php echo htmlspecialchars($item['item_name'], ENT_QUOTES, 'UTF-8'); ?>
+                                    (x<?php echo (int)$item['qty']; ?>)
+                                </span>
+                                <strong>GHS <?php echo number_format((float)$item['unit_price'] * (int)$item['qty'], 2); ?></strong>
+                            </div>
+                        <?php endforeach; ?>
+                    </div>
+                <?php endif; ?>
 
                 <div class="d-flex justify-content-between align-items-center mb-4">
                     <strong class="h5 mb-0">Total Paid</strong>
