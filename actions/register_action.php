@@ -26,6 +26,7 @@ function register_fail($message)
     $_SESSION['error'] = $message;
     redirect(BASE_URL . '/views/register.php');
 }
+// Validate inputs
 
 if ($name === '' || $email === '' || $pass === '' || $phone === '' || $address === '') {
     register_fail('All fields are required.');
@@ -37,7 +38,7 @@ if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
 if (strlen($name) > 100 || strlen($email) > 100 || strlen($phone) > 20 || strlen($address) > 150) {
     register_fail('One or more fields exceed the maximum length.');
 }
-
+// Validate phone number format (allowing digits, spaces, +, and -)
 if (!preg_match('/^[0-9+\-\s]{7,15}$/', $phone)) {
     register_fail('Enter a valid phone number (7-15 digits; + - and spaces allowed).');
 }
@@ -49,7 +50,7 @@ if (!preg_match('/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).{8,}$/', $pa
 if ($pass !== $confirm) {
     register_fail('Passwords do not match.');
 }
-
+// Attempt to register the user
 $controller = new UserController();
 $result = $controller->register([
     'name' => $name, 'email' => $email, 'pass' => $pass, 'phone' => $phone,
