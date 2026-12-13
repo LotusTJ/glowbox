@@ -1,3 +1,20 @@
+
+
+/**
+ * AI Contribution: approx 90%
+ * Individual Contribution: approx 10%
+ *
+ * AI-Assisted Sections:
+ * - Cart data retrieval logic (CheckoutViewModel class and SQL joins for packages/products)
+ * - Checkout HTML form layout, responsive grid structure, and order summary rendering
+ * - XSS output escaping (htmlspecialchars) and session flash error/old-input handling
+ *
+ * Individual Contributions:
+ * - Integration with Paystack checkout.
+ * - Routing endpoints and layout structure alignment
+ */
+
+
 <?php
 require_once __DIR__ . '/../core/core.php';
 require_once __DIR__ . '/../core/db_class.php';
@@ -113,6 +130,9 @@ require_once __DIR__ . '/layout/header.php';
                     </form>
                 </section>
             </div>
+
+
+
 
             <div class="col-lg-5">
                 <aside class="auth-card" style="max-width: 100%;">

@@ -1,3 +1,15 @@
+
+
+/*
+    * AI Contribution : 0%
+        Individual Contribution : 100%
+    
+        AI-Assisted Sections: None, taken from previous lab.
+        Individual Contribution: All SQL variables and queries, as well as the HTML output for the storefront page. 
+     
+ */
+
+
 <?php
 require_once __DIR__ . '/layout/header.php';
 require_once __DIR__ . '/../core/db_class.php';
@@ -131,3 +143,4 @@ unset($_SESSION['success']);
 </main>
 
 <?php require_once __DIR__ . '/layout/footer.php'; ?>
+

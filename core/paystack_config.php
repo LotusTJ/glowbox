@@ -1,3 +1,16 @@
+/*
+
+AI Contribution: 100%
+Individual Contribution: 0% 
+
+AI-Assisted Sections: all functions ; paystack_request() ; paystack payment initiation and verification logic ; error handling and response parsing ; cURL request setup and execution ; JSON encoding/decoding ; HTTP status code checking ; exception throwing for error cases ; configuration constants for Paystack integration.
+
+
+
+
+*/
+
+
 <?php
 require_once __DIR__ . '/core.php';
 

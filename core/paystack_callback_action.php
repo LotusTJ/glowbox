@@ -35,11 +35,12 @@ class PaystackVerifyAction extends Database
     }
 }
 
+$baseUrl = rtrim((string)BASE_URL, '/');
 $reference = trim($_GET['reference'] ?? ($_GET['trxref'] ?? ''));
 
 if ($reference === '') {
     $_SESSION['error'] = 'Missing Paystack payment reference.';
-    redirect(BASE_URL . '/views/checkout.php');
+    redirect($baseUrl . '/views/checkout.php');
 }
 
 try {
@@ -66,9 +67,9 @@ try {
     }
 
     $model->markOrderPaid((int)$order['order_id'], $userId);
-    $_SESSION['success'] = 'Paystack test payment verified (' . $reference . ').';
-    redirect(BASE_URL . '/views/order_success.php?order_id=' . (int)$order['order_id']);
+    $_SESSION['success'] = 'Paystack payment verified (' . $reference . '). Order #' . (int)$order['order_id'] . ' is now being processed.';
+    redirect($baseUrl . '/views/orders.php');
 } catch (Throwable $e) {
     $_SESSION['error'] = $e->getMessage();
-    redirect(BASE_URL . '/views/checkout.php');
+    redirect($baseUrl . '/views/checkout.php');
 }

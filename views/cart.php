@@ -1,3 +1,18 @@
+
+**
+ * AI Contribution : approx 80
+    Individual Contribution : approx 20%
+
+    AI-Assisted Sections: 
+    Cart view model, cart item retrieval, subtotal calculation, and cart display logic.
+
+    Individual Contribution:
+    SQL queries for fetching cart items. 
+         
+ */
+
+
+
 <?php
 require_once __DIR__ . '/../core/core.php';
 require_once __DIR__ . '/../core/db_class.php';

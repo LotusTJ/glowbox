@@ -1,3 +1,22 @@
+/**
+ * AI Contribution : 70%
+ * Individual Contribution : 30%
+
+ 
+ AI-Assisted Sections:
+ Model class for GlowBox details, including package product retrieval and package listing.
+
+ 
+ 
+ 
+ *
+ Individual Contributions:
+ HTML structure for GlowBox detail page, including product display.
+ 
+ */
+
+
+
 <?php
 require_once __DIR__ . '/../core/core.php';
 require_once __DIR__ . '/../core/db_class.php';

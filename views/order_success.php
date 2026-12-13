@@ -1,3 +1,13 @@
+/**
+ * AI Contribution: 100%
+ * Individual Contribution: 0%
+ *
+ * AI-Assisted Sections:
+ * - Full file generation, including OrderReceiptModel queries and dynamic schema inspection for order_items
+ * - Session metadata handling, CSS styling, and receipt summary layout
+ * - Line-item fallback resolution, currency formatting, and output escaping via e()
+ */
+
 <?php
 require_once __DIR__ . '/../core/core.php';
 require_once __DIR__ . '/../core/db_class.php';

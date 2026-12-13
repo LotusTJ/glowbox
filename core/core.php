@@ -1,3 +1,12 @@
+
+**
+ * AI Contribution : approx 30%
+    Individual Contribution : approx 70%
+
+    AI-Assisted Sections: 
+    CSRF token generation and verification, whitespace and HTML tag stripping, session management, and URL resolution.
+     
+ */
 <?php
 if (session_status() === PHP_SESSION_NONE) {
     ini_set('session.cookie_httponly', '1');
@@ -46,9 +55,7 @@ function require_admin()
     }
 }
 
-/**
- * Escape output safely for HTML contexts (XSS prevention).
- */
+
 function e($value)
 {
     return htmlspecialchars((string)($value ?? ''), ENT_QUOTES, 'UTF-8');

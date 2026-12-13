@@ -17,7 +17,7 @@ if (ini_get('session.use_cookies')) {
 }
 
 session_destroy();
-
+// Start a new session to set the logout success message
 session_start();
 $_SESSION['success'] = 'You have been logged out.';
 

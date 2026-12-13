@@ -1,3 +1,10 @@
+**
+ AI Contribution : 0%
+    Individual Contribution : 100%
+
+    AI-Assisted Sections: None, taken from previous lab. 
+     
+ */
 <?php
 require_once __DIR__ . '/db_cred.php';
 

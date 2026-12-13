@@ -1,3 +1,16 @@
+
+/*
+ * AI Contribution: approx 95%
+ * Individual Contribution: approx 5%
+ *
+ * Individual Contributions:
+ * - Initial concept and ideation for the GlowBox skin quiz and package recommendation flow
+ *
+ * AI-Assisted Sections:
+ * - Full implementation of QuizRecommender, Likert scoring, dot-product ranking, and transactional attempt persistence
+ * - Quiz form markup, results rendering, input validation, and output escaping
+ */
+
 <?php
 require_once __DIR__ . '/../core/core.php';
 require_once __DIR__ . '/../core/db_class.php';
@@ -245,13 +258,21 @@ require_once __DIR__ . '/layout/header.php';
             <div class="results-box">
                 <h2>Your Recommended GlowBox</h2>
                 <?php foreach ($results as $index => $item): ?>
+                    <?php
+                    $pkgId = (int)$item['package_id'];
+                    $packageUrl = BASE_URL . '/views/glowbox.php?id=' . $pkgId;
+                    ?>
                     <div class="result-card <?php echo $index === 0 ? 'result-top' : ''; ?>">
                         <div class="result-header">
                             <div>
                                 <?php if ($index === 0): ?>
                                     <span class="badge">Best Match</span>
                                 <?php endif; ?>
-                                <h3><?php echo htmlspecialchars($item['package_name'], ENT_QUOTES, 'UTF-8'); ?></h3>
+                                <h3>
+                                    <a href="<?php echo htmlspecialchars($packageUrl, ENT_QUOTES, 'UTF-8'); ?>">
+                                        <?php echo htmlspecialchars($item['package_name'], ENT_QUOTES, 'UTF-8'); ?>
+                                    </a>
+                                </h3>
                             </div>
                             <div class="result-score">
                                 Dot Score: <strong><?php echo number_format($item['dot_score'], 1); ?></strong>
@@ -259,6 +280,11 @@ require_once __DIR__ . '/layout/header.php';
                         </div>
                         <p><?php echo htmlspecialchars($item['description'] ?? '', ENT_QUOTES, 'UTF-8'); ?></p>
                         <p class="result-price">GHS <?php echo number_format((float)$item['base_price'], 2); ?> / month</p>
+                        <div class="result-actions">
+                            <a href="<?php echo htmlspecialchars($packageUrl, ENT_QUOTES, 'UTF-8'); ?>" class="btn-primary">
+                                <?php echo $index === 0 ? 'View & Buy Recommended GlowBox' : 'View GlowBox'; ?>
+                            </a>
+                        </div>
                     </div>
                 <?php endforeach; ?>
             </div>
@@ -299,6 +325,7 @@ require_once __DIR__ . '/layout/header.php';
             </form>
         <?php endif; ?>
     </section>
+
 </main>
 
 <?php require_once __DIR__ . '/layout/footer.php'; ?>

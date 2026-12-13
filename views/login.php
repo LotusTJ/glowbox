@@ -1,3 +1,24 @@
+
+/*
+
+    AI Contribution : 10%
+    Indivual Contribution : 90%
+
+    AI-Assisted Sections:
+    - Session management error fixes
+
+    Individual Contribution:
+    - Login form HTML structure, error/success message handling, and form submission routing.
+    -Session management and redirection logic for logged-in users.
+
+
+
+
+
+
+*/
+
+
 <?php
 require_once __DIR__ . '/../core/core.php';
 

@@ -34,6 +34,37 @@ class CheckoutInitializeAction extends Database
         return array_merge($pkgRows, $prodRows);
     }
 
+    public function ensureMultipleOrdersAllowed()
+    {
+        try {
+            $uqRows = $this->fetchAll("SHOW INDEX FROM orders WHERE Key_name = 'uq_sub_month'");
+            if (empty($uqRows)) {
+                return;
+            }
+
+            // Ensure regular indexes exist first so InnoDB foreign keys don't block dropping uq_sub_month
+            $idxSub = $this->fetchAll("SHOW INDEX FROM orders WHERE Key_name = 'idx_orders_subscription_id'");
+            if (empty($idxSub)) {
+                try {
+                    $this->execute("ALTER TABLE orders ADD INDEX idx_orders_subscription_id (subscription_id)", []);
+                } catch (Throwable $e) {
+                }
+            }
+
+            $idxUser = $this->fetchAll("SHOW INDEX FROM orders WHERE Key_name = 'idx_orders_user_id'");
+            if (empty($idxUser)) {
+                try {
+                    $this->execute("ALTER TABLE orders ADD INDEX idx_orders_user_id (user_id)", []);
+                } catch (Throwable $e) {
+                }
+            }
+
+            $this->execute("ALTER TABLE orders DROP INDEX uq_sub_month", []);
+        } catch (Throwable $e) {
+            // Fallback date selection in createPendingOrder handles this if ALTER TABLE is restricted
+        }
+    }
+
     private function resolvePlanId($packageId, $price)
     {
         $plansTable = $this->fetchAll("SHOW TABLES LIKE 'subscription_plans'");
@@ -202,6 +233,8 @@ class CheckoutInitializeAction extends Database
             return;
         }
 
+        $this->execute("DELETE FROM order_items WHERE order_id = ?", [$orderId]);
+
         $colsRows = $this->fetchAll("SHOW COLUMNS FROM order_items");
         $colNames = array_map(fn($c) => $c['Field'], $colsRows);
 
@@ -253,9 +286,30 @@ class CheckoutInitializeAction extends Database
 
     public function createPendingOrder($userId, $subscriptionId, $invoiceNo, $paystackRef, array $items, $totalAmount)
     {
+        // Run outside transaction because ALTER TABLE triggers an implicit commit in MySQL
+        $this->ensureMultipleOrdersAllowed();
+
+        $shipMonth = date('Y-m-01');
+        $stillHasUnique = !empty($this->fetchAll("SHOW INDEX FROM orders WHERE Key_name = 'uq_sub_month'"));
+
+        if ($stillHasUnique) {
+            $candidateDate = new DateTime($shipMonth);
+            for ($i = 0; $i < 365; $i++) {
+                $checkDate = $candidateDate->format('Y-m-d');
+                $conflict = $this->fetchOne(
+                    "SELECT order_id FROM orders WHERE (subscription_id = ? OR user_id = ?) AND ship_month = ? LIMIT 1",
+                    [$subscriptionId, $userId, $checkDate]
+                );
+                if (empty($conflict)) {
+                    $shipMonth = $checkDate;
+                    break;
+                }
+                $candidateDate->modify('+1 day');
+            }
+        }
+
         $this->conn->beginTransaction();
         try {
-            $shipMonth = date('Y-m-01');
             $this->execute(
                 "INSERT INTO orders (
                     subscription_id, user_id, invoice_no, ship_month, order_status, total_amount, tracking_no

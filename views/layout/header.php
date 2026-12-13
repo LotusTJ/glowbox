@@ -1,3 +1,16 @@
+
+**
+ * AI Contribution : 0%
+    Individual Contribution : 100%
+
+    AI-Assisted Sections: None, taken from previous lab. 
+    Individual Contribution:
+    - Database connection and query execution methods.
+
+    
+     
+ */
+
 <?php
 require_once __DIR__ . '/../../core/core.php';
 ?>

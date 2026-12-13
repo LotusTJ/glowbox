@@ -1,3 +1,21 @@
+/* 
+    
+
+     
+  AI Contribution: approx 30%
+ Individual Contribution: approx 70%
+ 
+ Individual Contributions:
+ SQL uery methods (getOrdersByUser, getItemsForOrder) in UserOrdersModel
+ Order history and item breakdown PHP/HTML template formatting
+ 
+ AI-Assisted Sections:
+ Supporting view scaffoldin
+ */
+
+
+
+*/
 <?php
 require_once __DIR__ . '/../core/core.php';
 require_once __DIR__ . '/../core/db_class.php';
